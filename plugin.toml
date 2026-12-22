@@ -2,7 +2,7 @@
 id = "neko_sous"
 name = "NekoSous"
 description = "连接 N.E.K.O 与《胡闹厨房 2》游戏端 NekoSous，准备好让悠怡陪你一起玩了吗？"
-version = "0.1.0"
+version = "0.2.0"
 type = "plugin"
 passive = true
 entry = "plugin.plugins.neko_sous:NekoSousPlugin"
@@ -21,6 +21,19 @@ locales_dir = "i18n"
 enabled = true
 auto_start = true
 
+[permissions.require]
+"system.network:connect" = { reason = { zh-CN = "连接本机游戏端接收游戏事件及控制副厨，并在用户点击安装时下载安装包。", en = "Connect to the local game plugin for events and playmate controls, and download installation packages when requested." }, hosts = ["127.0.0.1", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com"] }
+"plugin_sdk.main_agent.messages:push" = { reason = { zh-CN = "把游戏事件交给 N.E.K.O 的角色播报。", en = "Let your N.E.K.O character announce game events." } }
+
+[permissions.ask]
+"plugin_sdk.main_agent.conversations:read" = { reason = { zh-CN = "判断你最近是否在聊天，以免主动搭话打断对话。", en = "Check whether you are already chatting before starting a conversation." }, background = true, background_reason = { zh-CN = "关卡进行且主动搭话已开启时，会在考虑搭话前检查近期对话。", en = "During a round, checks for recent conversation before speaking when casual chatter is enabled." } }
+"system.fs:read" = { reason = { zh-CN = "在用户点击检测或安装时读取 Steam 游戏目录、BepInEx 状态和安装包。", en = "Read the Steam game directory, BepInEx status and installation package when you request detection or installation." } }
+"system.fs:write" = { reason = { zh-CN = "在用户点击安装游戏插件时，将校验后的框架或插件写入所选游戏目录，并备份旧版 NekoSous。", en = "Install the verified framework or game plugin into the selected game folder and back up the previous NekoSous files when requested." } }
+
+[game_install]
+game_dir = ""
+manifest_path = ""
+
 [broadcast]
 events_enabled = true
 delivery_enabled = true
@@ -33,6 +46,8 @@ overcooking_enabled = true
 mixing_ready_enabled = true
 mixing_warning_enabled = true
 mixing_ruined_enabled = true
+plates_enabled = true
+burned_enabled = true
 chatter_enabled = true
 frequency = "balanced"
 locale = "zh-CN"
@@ -61,9 +76,29 @@ description = { "$i18n" = "entries.disconnect", default = "Disconnect and stop a
 [[entries]]
 id = "set_mode"
 name = { "$i18n" = "actions.setMode", default = "Switch mode" }
-description = { "$i18n" = "entries.setMode", default = "Request and confirm a game mode change. No game controls are enabled." }
+description = { "$i18n" = "entries.setMode", default = "Request and confirm a game mode change." }
+
+[[entries]]
+id = "playmate_action"
+name = { "$i18n" = "actions.playmate", default = "Local playmate" }
+description = { "$i18n" = "entries.playmate", default = "Join or leave P2 and start or stop a local playmate task." }
+
+[[entries]]
+id = "save_playmate_profile"
+name = { "$i18n" = "actions.saveProfile", default = "Save playmate profile" }
+description = { "$i18n" = "entries.saveProfile", default = "Save the local P2 name, PNG avatar and profile link." }
 
 [[entries]]
 id = "update_settings"
 name = { "$i18n" = "actions.settings", default = "Companion settings" }
 description = { "$i18n" = "entries.settings", default = "Save event subscription and companion preferences." }
+
+[[entries]]
+id = "detect_game_install"
+name = { "$i18n" = "installer.detect", default = "Detect game directory" }
+description = { "$i18n" = "installer.detectEntry", default = "Detect the game directory, BepInEx and NekoSous installation." }
+
+[[entries]]
+id = "install_game_plugin"
+name = { "$i18n" = "installer.install", default = "Install game plugin" }
+description = { "$i18n" = "installer.installEntry", default = "Install or update the game plugin and install BepInEx only if missing." }

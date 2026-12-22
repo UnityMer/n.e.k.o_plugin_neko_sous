@@ -1,0 +1,399 @@
+{
+  "welcome": {
+    "version": 1,
+    "type": "welcome",
+    "id": "welcome",
+    "reply_to": "hello-1",
+    "payload": {
+      "session_id": "test-session",
+      "server_name": "NekoSous",
+      "server_version": "0.1.0",
+      "heartbeat_interval_seconds": 5,
+      "heartbeat_timeout_seconds": 15,
+      "capabilities": [
+        "mode_switch",
+        "game_events",
+        "game_state",
+        "order_events",
+        "kitchen_events",
+        "mixing_events",
+        "kitchen_status_events"
+      ],
+      "mode": "companion"
+    }
+  },
+  "pong": {
+    "version": 1,
+    "type": "pong",
+    "id": "pong",
+    "reply_to": "ping-1",
+    "payload": {}
+  },
+  "subscribed_basic": {
+    "version": 1,
+    "type": "events_subscribed",
+    "id": "subscribed_basic",
+    "reply_to": "subscribe-basic",
+    "payload": {}
+  },
+  "round_started": {
+    "version": 1,
+    "type": "game_event",
+    "id": "round_started",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "playing",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 160.0,
+      "elapsed_seconds": 20.0,
+      "recipe_count": 3,
+      "score": 0,
+      "other_score": null,
+      "stars": null,
+      "in_round": true,
+      "timer_suppressed": false,
+      "event_id": "round_started",
+      "event": "round_started",
+      "threshold_seconds": null
+    }
+  },
+  "subscribe_all": {
+    "version": 1,
+    "type": "subscribe_events",
+    "id": "subscribe-all",
+    "payload": {
+      "include_state": true,
+      "include_orders": true,
+      "include_kitchen": true,
+      "include_mixing": true
+    }
+  },
+  "subscribed_all": {
+    "version": 1,
+    "type": "events_subscribed",
+    "id": "subscribed_all",
+    "reply_to": "subscribe-all",
+    "payload": {}
+  },
+  "mixing_ready": {
+    "version": 1,
+    "type": "game_event",
+    "id": "mixing_ready",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "playing",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 160.0,
+      "elapsed_seconds": 20.0,
+      "recipe_count": 3,
+      "score": 0,
+      "other_score": null,
+      "stars": null,
+      "in_round": true,
+      "timer_suppressed": false,
+      "event_id": "mixing_ready",
+      "event": "mixing_ready",
+      "threshold_seconds": null,
+      "mixing_time": 5.0,
+      "on_mixer": true,
+      "mixing_state": "completed",
+      "station_id": 8,
+      "mixing_progress": 5.0,
+      "object_id": 42,
+      "mixer_running": true,
+      "cycle": 1,
+      "progress_ratio": 1.0,
+      "position": [
+        1.0,
+        0.0,
+        2.0
+      ]
+    }
+  },
+  "mixing_ruined": {
+    "version": 1,
+    "type": "game_event",
+    "id": "mixing_ruined",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "playing",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 160.0,
+      "elapsed_seconds": 20.0,
+      "recipe_count": 3,
+      "score": 0,
+      "other_score": null,
+      "stars": null,
+      "in_round": true,
+      "timer_suppressed": false,
+      "event_id": "mixing_ruined",
+      "event": "mixing_ruined",
+      "threshold_seconds": null,
+      "mixing_time": 5.0,
+      "on_mixer": true,
+      "mixing_state": "ruined",
+      "station_id": 8,
+      "mixing_progress": 10.25,
+      "object_id": 42,
+      "mixer_running": false,
+      "cycle": 1,
+      "progress_ratio": 2.05,
+      "position": [
+        1.0,
+        0.0,
+        2.0
+      ]
+    }
+  },
+  "game_state": {
+    "version": 1,
+    "type": "game_state",
+    "id": "game_state",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "playing",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 160.0,
+      "elapsed_seconds": 20.0,
+      "recipe_count": 3,
+      "score": 0,
+      "other_score": null,
+      "stars": null,
+      "in_round": true,
+      "timer_suppressed": false,
+      "cooking": [],
+      "fires": [],
+      "mixing": [
+        {
+          "mixing_time": 5.0,
+          "on_mixer": true,
+          "mixing_state": "ruined",
+          "station_id": 8,
+          "mixing_progress": 10.25,
+          "object_id": 42,
+          "mixer_running": false,
+          "cycle": 1,
+          "progress_ratio": 2.05,
+          "position": [
+            1.0,
+            0.0,
+            2.0
+          ]
+        }
+      ]
+    }
+  },
+  "round_finished": {
+    "version": 1,
+    "type": "game_event",
+    "id": "round_finished",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "results",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 0.0,
+      "elapsed_seconds": 180.0,
+      "recipe_count": 3,
+      "score": 240,
+      "other_score": null,
+      "stars": 3,
+      "in_round": false,
+      "timer_suppressed": false,
+      "event_id": "round_finished",
+      "event": "round_finished",
+      "threshold_seconds": null
+    }
+  },
+  "unsubscribed": {
+    "version": 1,
+    "type": "events_unsubscribed",
+    "id": "unsubscribed",
+    "reply_to": "unsubscribe-1",
+    "payload": {}
+  },
+  "subscribe_kitchen_status": {
+    "version": 1,
+    "type": "subscribe_events",
+    "id": "subscribe-status",
+    "payload": {
+      "include_state": true,
+      "include_kitchen_status": true
+    }
+  },
+  "subscribed_kitchen_status": {
+    "version": 1,
+    "type": "events_subscribed",
+    "id": "subscribed_kitchen_status",
+    "reply_to": "subscribe-status",
+    "payload": {}
+  },
+  "plate_stacks_empty": {
+    "version": 1,
+    "type": "game_event",
+    "id": "plate_stacks_empty",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "playing",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 160.0,
+      "elapsed_seconds": 20.0,
+      "recipe_count": 3,
+      "score": 0,
+      "other_score": null,
+      "stars": null,
+      "in_round": true,
+      "timer_suppressed": false,
+      "event_id": "plate_stacks_empty",
+      "event": "plate_stacks_empty",
+      "threshold_seconds": null,
+      "revision": 1,
+      "clean_stack_count": 2,
+      "clean_plate_count": 0,
+      "dirty_plates_pending": true,
+      "orders_pending": true,
+      "low": true
+    }
+  },
+  "food_burned": {
+    "version": 1,
+    "type": "game_event",
+    "id": "food_burned",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "playing",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 160.0,
+      "elapsed_seconds": 20.0,
+      "recipe_count": 3,
+      "score": 0,
+      "other_score": null,
+      "stars": null,
+      "in_round": true,
+      "timer_suppressed": false,
+      "event_id": "food_burned",
+      "event": "food_burned",
+      "threshold_seconds": null,
+      "cooking_type_id": 1,
+      "object_id": 12,
+      "cycle": 1,
+      "cooking_time": 5.0,
+      "cooking_state": "ruined",
+      "station_type": "Stove",
+      "position": [
+        1.0,
+        0.0,
+        3.0
+      ],
+      "cooking_progress": 9.0,
+      "on_heat": false,
+      "progress_ratio": 1.8
+    }
+  },
+  "kitchen_status_state": {
+    "version": 1,
+    "type": "game_state",
+    "id": "kitchen_status_state",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "playing",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 160.0,
+      "elapsed_seconds": 20.0,
+      "recipe_count": 3,
+      "score": 0,
+      "other_score": null,
+      "stars": null,
+      "in_round": true,
+      "timer_suppressed": false,
+      "cooking": [
+        {
+          "cooking_type_id": 1,
+          "object_id": 12,
+          "cycle": 1,
+          "cooking_time": 5.0,
+          "cooking_state": "ruined",
+          "station_type": "Stove",
+          "position": [
+            1.0,
+            0.0,
+            3.0
+          ],
+          "cooking_progress": 9.0,
+          "on_heat": false,
+          "progress_ratio": 1.8
+        }
+      ],
+      "plate_supply": {
+        "revision": 1,
+        "clean_stack_count": 2,
+        "clean_plate_count": 0,
+        "dirty_plates_pending": true,
+        "orders_pending": true,
+        "low": true
+      }
+    }
+  },
+  "kitchen_status_recovered": {
+    "version": 1,
+    "type": "game_state",
+    "id": "kitchen_status_recovered",
+    "payload": {
+      "scene_name": "Campaign_1_1",
+      "phase": "playing",
+      "round_id": "round-1",
+      "level_id": 1,
+      "game_mode": "Campaign",
+      "timer_kind": "countdown",
+      "duration_seconds": 180.0,
+      "remaining_seconds": 160.0,
+      "elapsed_seconds": 20.0,
+      "recipe_count": 3,
+      "score": 0,
+      "other_score": null,
+      "stars": null,
+      "in_round": true,
+      "timer_suppressed": false,
+      "cooking": [],
+      "plate_supply": {
+        "revision": 2,
+        "clean_stack_count": 2,
+        "clean_plate_count": 1,
+        "dirty_plates_pending": true,
+        "orders_pending": true,
+        "low": false
+      }
+    }
+  }
+}

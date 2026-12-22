@@ -1,9 +1,11 @@
 """Keep short kitchen reminders relevant to the objects that triggered them."""
 from __future__ import annotations
 
-import math
 from time import monotonic
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple
+
+from .event_categories import KITCHEN_EVENTS, MIXING_EVENTS
+from .event_validation import valid_object, valid_plate_supply
 
 EventData = dict[str, Any]
 EventKey = tuple[str, int, int]
@@ -13,34 +15,9 @@ class PendingCue(NamedTuple):
     received: float
     event: EventData
 
-MIXING_EVENTS = {"mixing_ready": "mixing_ready", "mixing_warning": "mixing_warning", "mixing_ruined": "mixing_ruined"}
-KITCHEN_EVENTS = {"fire_started": "fire", "food_ready": "ready", "food_overcooking": "overcooking", **MIXING_EVENTS}
-READY_EVENTS = {"food_ready", "mixing_ready"}
 
-
-def valid_object(item: EventData, *, fire: bool = False, mixing: bool = False) -> bool:
-    if not isinstance(item, dict) or type(item.get("object_id")) is not int:
-        return False
-    if type(item.get("cycle")) is not int or item["cycle"] < 0:
-        return False
-    if fire:
-        return type(item.get("on_fire")) is bool
-    if type(item.get("on_mixer" if mixing else "on_heat")) is not bool:
-        return False
-    if mixing and type(item.get("mixer_running")) is not bool:
-        return False
-    prefix = "mixing" if mixing else "cooking"
-    state = item.get(f"{prefix}_state")
-    if not isinstance(state, str) or state not in {"idle", "progressing", "completed", "overdoing", "ruined"}:
-        return False
-    for key in (f"{prefix}_progress", f"{prefix}_time", "progress_ratio"):
-        value = item.get(key)
-        if type(value) not in (int, float):
-            return False
-        number = cast(int | float, value)
-        if not math.isfinite(number) or number < 0:
-            return False
-    return item[f"{prefix}_time"] > 0
+ORDINARY_EVENTS = ("food_ready", "mixing_ready", "plate_stacks_empty")
+URGENT_KITCHEN_EVENTS = ("fire_started", "food_overcooking", "mixing_warning", "food_burned", "mixing_ruined")
 
 
 class KitchenFeedback:
@@ -60,8 +37,15 @@ class KitchenFeedback:
 
     def add(self, event: EventData) -> None:
         name = event["event"]
+        if name == "plate_stacks_empty":
+            key = (name, 0, 0)
+            current = self._pending.get(key)
+            if self.enabled[KITCHEN_EVENTS[name]] and (current is None or current.event["revision"] < event["revision"]):
+                self._pending[key] = PendingCue(monotonic(), dict(event))
+            return
         superseded = {"food_overcooking": ("food_ready",), "mixing_warning": ("mixing_ready",),
-                      "mixing_ruined": ("mixing_ready", "mixing_warning")}
+                      "mixing_ruined": ("mixing_ready", "mixing_warning"),
+                      "food_burned": ("food_ready", "food_overcooking")}
         for previous in superseded.get(name, ()):
             self._pending.pop((previous, event["object_id"], event["cycle"]), None)
         if not self.enabled[KITCHEN_EVENTS[name]]:
@@ -74,6 +58,12 @@ class KitchenFeedback:
             event = cue.event
             if state.get("round_id") != event["round_id"] or state.get("in_round") is not True:
                 self._pending.pop(key, None)
+                continue
+            if event["event"] == "plate_stacks_empty":
+                supply = state.get("plate_supply")
+                if valid_plate_supply(supply) and supply["revision"] >= event["revision"]:
+                    if not supply["low"] or supply["revision"] > event["revision"]:
+                        self._pending.pop(key, None)
                 continue
             fire = event["event"] == "fire_started"
             mixing = event["event"] in MIXING_EVENTS
@@ -101,10 +91,11 @@ class KitchenFeedback:
             if fire:
                 relevant = relevant and current["on_fire"]
             else:
-                expected = ("ruined" if event["event"] == "mixing_ruined" else
+                ruined = event["event"] in {"mixing_ruined", "food_burned"}
+                expected = ("ruined" if ruined else
                             "overdoing" if event["event"] in {"food_overcooking", "mixing_warning"} else "completed")
                 relevant = relevant and current[f"{prefix}_state"] == expected
-                if event["event"] != "mixing_ruined":
+                if not ruined:
                     relevant = relevant and current["on_mixer" if mixing else "on_heat"]
                 if event["event"] == "mixing_warning":
                     relevant = relevant and current["mixer_running"]
@@ -113,7 +104,7 @@ class KitchenFeedback:
 
     def has_urgent(self) -> bool:
         self._prune()
-        return any(cue.event["event"] not in READY_EVENTS for cue in self._pending.values())
+        return any(cue.event["event"] in URGENT_KITCHEN_EVENTS for cue in self._pending.values())
 
     def has_pending(self) -> bool:
         self._prune()
@@ -122,13 +113,12 @@ class KitchenFeedback:
     def _prune(self) -> None:
         now = monotonic()
         self._pending = {key: item for key, item in self._pending.items()
-                         if now - item.received <= (5 if item.event["event"] in {*READY_EVENTS, "mixing_ruined"} else 2)}
+                         if now - item.received <= (5 if item.event["event"] in {*ORDINARY_EVENTS, "mixing_ruined", "food_burned"} else 2)}
 
     def pop(self, *, urgent: bool) -> EventData | None:
         self._prune()
         now = monotonic()
-        for name in (("fire_started", "food_overcooking", "mixing_warning", "mixing_ruined")
-                     if urgent else ("food_ready", "mixing_ready")):
+        for name in (URGENT_KITCHEN_EVENTS if urgent else ORDINARY_EVENTS):
             group: list[tuple[EventKey, PendingCue]] = [
                 (key, cue) for key, cue in self._pending.items() if cue.event["event"] == name
             ]

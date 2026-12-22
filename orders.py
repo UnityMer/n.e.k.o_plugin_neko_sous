@@ -4,34 +4,19 @@ from __future__ import annotations
 from collections import deque
 from time import monotonic
 
-from .kitchen import KITCHEN_EVENTS
+from .event_categories import CATEGORIES, category
 
-CATEGORIES = ("delivery", "expiry", "failure", "combo", *KITCHEN_EVENTS.values())
-
-
-def category(event: dict) -> str | None:
-    name = event["event"]
-    if name in KITCHEN_EVENTS:
-        return KITCHEN_EVENTS[name]
-    if name in {"first_delivery", "delivery_streak"}:
-        return "delivery"
-    if name == "combo_broken":
-        return "combo"
-    if name == "order_problem":
-        return "expiry" if event.get("expired_count") else "failure"
-    return None
+EXPIRY_WINDOW = 2.0
+EXPIRY_LIFETIME = EXPIRY_WINDOW + 5.0
 
 
 def milestone(count: int) -> bool:
     return count in (3, 6, 10) or (count > 10 and (count - 10) % 4 == 0)
 
 
-ORDER_EVENTS = {"order_delivered", "delivery_failed", "order_expired"}
-
-
 class OrderFeedback:
     _deliveries: deque[dict]
-    _expired: deque[dict]
+    _expired: deque[tuple[float, dict]]
     _milestones: set[tuple[str, str | int]]
     _last_spoken: float
     _last_break: float
@@ -70,14 +55,43 @@ class OrderFeedback:
         self._due = 0.0
         self._expires = 0.0
 
+    def _prune_expired(self, now: float) -> None:
+        while self._expired and now - self._expired[0][0] > EXPIRY_LIFETIME:
+            self._expired.popleft()
+
+    def has_pending(self, now: float) -> bool:
+        self._prune_expired(now)
+        return bool(self._expired or self._deliveries or (self._pending and now <= self._expires))
+
+    def expiry_for_warning(self, warning_at: float, now: float, lookahead: float) -> tuple[dict | None, bool]:
+        """Take the batch overlapping this warning, or report that it is still forming."""
+        self._prune_expired(now)
+        for batch in self._expired:
+            received, event = batch
+            if not received - lookahead <= warning_at < received + EXPIRY_WINDOW:
+                continue
+            if now < received + EXPIRY_WINDOW:
+                return None, True
+            self._expired.remove(batch)
+            self._last_spoken = now
+            return event, False
+        return None, False
+
     def add(self, event: dict) -> None:
+        now = monotonic()
         if event["event"] == "order_expired":
             team = event["team"]
             self._milestones = {item for item in self._milestones if item[0] != team or item[1] == "first"}
             if self.enabled["expiry"]:
-                self._expired.append(dict(event, event="order_problem", failed_count=0, expired_count=1))
+                self._prune_expired(now)
+                if self._expired and now - self._expired[-1][0] < EXPIRY_WINDOW:
+                    _, batch = self._expired[-1]
+                    batch["expired_count"] += 1
+                    if batch["team"] != team:
+                        batch["team"] = None
+                else:
+                    self._expired.append((now, dict(event, event="order_problem", failed_count=0, expired_count=1)))
             return
-        now = monotonic()
         team = event["team"]
         name = event["event"]
         cue = dict(event)
@@ -123,23 +137,24 @@ class OrderFeedback:
         self._expires = now + 5
 
     def pop(self) -> dict | None:
-        if self._expired:
-            self._last_spoken = monotonic()
-            return self._expired.popleft()
+        now = monotonic()
+        self._prune_expired(now)
+        if self._expired and now >= self._expired[0][0] + EXPIRY_WINDOW:
+            self._last_spoken = now
+            return self._expired.popleft()[1]
         if self._deliveries:
-            self._last_spoken = monotonic()
+            self._last_spoken = now
             return self._deliveries.popleft()
         if self._pending is None:
             return None
-        now = monotonic()
         if now > self._expires:
-            self.clear_pending()
+            self.clear_pending(keep_required=True)
             return None
         last = self._last_break if self._pending["event"] == "combo_broken" else self._last_spoken
         if now < self._due or now - last < 20:
             return None
         event = self._pending
-        self.clear_pending()
+        self.clear_pending(keep_required=True)
         self._last_spoken = now
         if event["event"] == "combo_broken":
             self._last_break = now

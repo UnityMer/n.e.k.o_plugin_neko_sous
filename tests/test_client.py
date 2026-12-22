@@ -18,7 +18,7 @@ async def wait_until(predicate, timeout=5):
             await asyncio.sleep(0.01)
 
 
-async def welcome(ws, *, wrong_id=False, modes=False):
+async def welcome(ws, *, wrong_id=False, modes=False, playmate=False, profile=False, skills=False, auto_skill=False):
     hello = json.loads(await ws.recv())
     assert hello["type"] == "hello"
     assert hello["payload"]["client_name"] == "neko_sous"
@@ -27,7 +27,8 @@ async def welcome(ws, *, wrong_id=False, modes=False):
         "reply_to": "wrong" if wrong_id else hello["id"],
         "payload": {"session_id": "session-1", "server_version": "0.1.0",
                     "heartbeat_interval_seconds": 1, "heartbeat_timeout_seconds": 3,
-                    **({"capabilities": ["mode_switch"], "mode": "companion"} if modes else {})},
+                    **({"capabilities": ["mode_switch", *(["playmate_control"] if playmate else []), *(["playmate_profile"] if profile else []), *(["playmate_skills"] if skills else []), *(["playmate_auto_skill"] if auto_skill else [])],
+                        "mode": "companion"} if modes or playmate else {})},
     }))
 
 
@@ -400,5 +401,329 @@ async def test_mode_confirmation_timeout_resets_connection(monkeypatch):
             assert client.mode == "companion" and client.pending_mode is None
             assert client.last_error["code"] == "mode_timeout"
             assert client.state == "reconnecting"
+        finally:
+            await client.stop()
+
+
+def playmate_status(*, state="idle", round_id=None, ready=False, preparation=None):
+    return {"state": state, "reason": None, "slot": 2, "round_id": round_id, "input_ready": ready,
+            "preparation_ready": ready and not (preparation and preparation["state"] == "running"),
+            "holding_item": False, "position": [1.0, 0.0, 2.0] if ready else None,
+            "profile": {"name": "N.E.K.O.", "avatar": "playmate-avatar.png", "profile_url": "https://example.com/"},
+            "preparation": preparation}
+
+
+async def reply_playmate(ws, request, kind, payload=None):
+    await ws.send(json.dumps({"version": 1, "type": kind, "id": "playmate-reply", "reply_to": request["id"],
+                              "payload": payload or {}}))
+
+
+@pytest.mark.asyncio
+async def test_playmate_join_task_and_stop_observe_actual_game_status(monkeypatch):
+    status = playmate_status()
+    requests = []
+
+    async def handler(ws):
+        nonlocal status
+        await welcome(ws, playmate=True)
+        async for raw in ws:
+            request = json.loads(raw)
+            kind = request["type"]
+            requests.append(request)
+            if kind == "set_mode":
+                await confirm_mode(ws, request)
+            elif kind == "playmate_status":
+                await reply_playmate(ws, request, kind, status)
+            elif kind == "playmate_join":
+                status = playmate_status(state="joined", round_id="r1", ready=True)
+                await reply_playmate(ws, request, "playmate_join_requested")
+            elif kind == "playmate_prepare":
+                assert request["payload"] == {"round_id": "r1", "task": "auto_cook"}
+                preparation = {"state": "running", "reason": None, "task": "auto_cook", "round_id": "r1",
+                               "request_id": request["id"], "order_id": 7, "phase": "fetch_Rice", "assignment": "cooperate",
+                               "partner_action": "receive_ingredient", "washed_plates": 1, "plate_scoops": 0}
+                status = playmate_status(state="joined", round_id="r1", ready=True, preparation=preparation)
+                await reply_playmate(ws, request, "playmate_prepare_requested", {"request_id": request["id"]})
+            elif kind == "playmate_input":
+                assert request["payload"] == {"round_id": "r1", "move_x": 0, "move_y": 0, "duration_ms": 100}
+                status = playmate_status(state="joined", round_id="r1", ready=True,
+                                         preparation=dict(status["preparation"], state="cancelled", reason="manual_input"))
+                await reply_playmate(ws, request, "playmate_input_accepted")
+            elif kind == "playmate_leave":
+                status = playmate_status()
+                await reply_playmate(ws, request, "playmate_leave_requested")
+            else:
+                await pong(ws, request)
+
+    async with server(monkeypatch, handler):
+        client = NekoSousClient(probe=running)
+        try:
+            await client.start()
+            await wait_until(lambda: client.state == "connected")
+            assert client.snapshot()["playmate_supported"] is True
+            assert not any(req["type"].startswith("playmate_") for req in requests)
+            await client.set_mode("playmate")
+            await client.playmate_action("join")
+            assert client.playmate_status["state"] == "joined"
+            await client.playmate_action("auto_cook")
+            assert client.playmate_status["preparation"]["state"] == "running"
+            assert client.playmate_status["preparation"]["partner_action"] == "receive_ingredient"
+            await client.playmate_action("stop")
+            assert client.playmate_status["preparation"]["state"] == "cancelled"
+            await client.playmate_action("leave")
+            assert client.playmate_status["state"] == "idle"
+            await client.set_mode("companion")
+            assert client.playmate_status is None
+            assert client.last_error is None
+        finally:
+            await client.stop()
+
+
+@pytest.mark.asyncio
+async def test_playmate_task_waits_for_game_focus_and_never_replays_after_round_change(monkeypatch):
+    status = playmate_status(state="joined", round_id="r1")
+    starts = []
+
+    async def handler(ws):
+        nonlocal status
+        await welcome(ws, playmate=True)
+        async for raw in ws:
+            request = json.loads(raw)
+            if request["type"] == "set_mode":
+                await confirm_mode(ws, request)
+            elif request["type"] == "playmate_status":
+                await reply_playmate(ws, request, "playmate_status", status)
+            elif request["type"] == "playmate_prepare":
+                starts.append(request["payload"])
+                task = {"state": "running", "task": "fulfill_order", "round_id": "r1", "request_id": request["id"]}
+                status = playmate_status(state="joined", round_id="r1", ready=True, preparation=task)
+                await reply_playmate(ws, request, "playmate_prepare_requested", {"request_id": request["id"]})
+            else:
+                await pong(ws, request)
+
+    async with server(monkeypatch, handler):
+        client = NekoSousClient(probe=running)
+        try:
+            await client.start()
+            await wait_until(lambda: client.state == "connected")
+            await client.set_mode("playmate")
+            action = asyncio.create_task(client.playmate_action("fulfill_order"))
+            await wait_until(lambda: client.playmate_pending == "fulfill_order")
+            await asyncio.sleep(.3)
+            assert starts == []
+            status = playmate_status(state="joined", round_id="r1", ready=True)
+            await asyncio.wait_for(action, 3)
+            assert starts == [{"round_id": "r1", "task": "fulfill_order"}]
+
+            status = playmate_status(state="joined", round_id="r2")
+            later = asyncio.create_task(client.playmate_action("fulfill_order"))
+            await wait_until(lambda: client.playmate_status["round_id"] == "r2")
+            status = playmate_status(state="joined", round_id="r3", ready=True)
+            await asyncio.wait_for(later, 3)
+            assert len(starts) == 1
+            assert client.last_error["code"] == "playmate_round_changed"
+        finally:
+            await client.stop()
+
+
+@pytest.mark.asyncio
+async def test_playmate_skills_switch_in_same_round(monkeypatch):
+    status = playmate_status(state="joined", round_id="r1", ready=True)
+    status["skill_ready"] = True
+    requests = []
+
+    async def handler(ws):
+        nonlocal status
+        await welcome(ws, playmate=True, skills=True)
+        async for raw in ws:
+            request = json.loads(raw)
+            if request["type"] == "set_mode":
+                await confirm_mode(ws, request)
+            elif request["type"] == "playmate_status":
+                await reply_playmate(ws, request, "playmate_status", status)
+            elif request["type"] == "playmate_prepare":
+                requests.append(request["payload"])
+                task = {"state": "running", "task": request["payload"]["task"], "round_id": "r1", "request_id": request["id"]}
+                status = playmate_status(state="joined", round_id="r1", ready=True, preparation=task)
+                status["skill_ready"] = True
+                await reply_playmate(ws, request, "playmate_prepare_requested", {"request_id": request["id"]})
+            else:
+                await pong(ws, request)
+
+    async with server(monkeypatch, handler):
+        client = NekoSousClient(probe=running)
+        try:
+            await client.start()
+            await wait_until(lambda: client.state == "connected")
+            assert client.snapshot()["playmate_skills_supported"] is True
+            await client.set_mode("playmate")
+            for skill in ("prepare_ingredients", "serve_orders", "fill_in", "auto_cook"):
+                await client.playmate_action(skill)
+                assert client.last_error is None
+                assert client.playmate_status["preparation"]["task"] == skill
+                assert client.playmate_status["preparation"]["state"] == "running"
+            assert [request["task"] for request in requests] == ["prepare_ingredients", "serve_orders", "fill_in", "auto_cook"]
+            assert all(request["round_id"] == "r1" for request in requests)
+            await client.playmate_action("auto_cook")
+            assert client.last_error["code"] == "playmate_busy"
+            assert len(requests) == 4
+        finally:
+            await client.stop()
+
+
+@pytest.mark.asyncio
+async def test_auto_skill_can_be_selected_and_disabled_outside_round(monkeypatch):
+    status = dict(playmate_status(), selected_skill=None, skill_request_id=None)
+    selected = []
+
+    async def handler(ws):
+        nonlocal status
+        await welcome(ws, playmate=True, skills=True, auto_skill=True)
+        async for raw in ws:
+            request = json.loads(raw)
+            if request["type"] == "set_mode":
+                await confirm_mode(ws, request)
+            elif request["type"] == "playmate_status":
+                await reply_playmate(ws, request, "playmate_status", status)
+            elif request["type"] == "playmate_select_skill":
+                skill = request["payload"]["skill"]
+                selected.append(skill)
+                status = dict(status, selected_skill=None if skill == "off" else skill, skill_request_id=request["id"])
+                await reply_playmate(ws, request, "playmate_skill_requested", {"request_id": request["id"]})
+            elif request["type"] == "playmate_join":
+                status = dict(status, state="joined")
+                await reply_playmate(ws, request, "playmate_join_requested")
+            else:
+                assert request["type"] not in ("playmate_prepare", "playmate_input")
+                await pong(ws, request)
+
+    async with server(monkeypatch, handler):
+        client = NekoSousClient(probe=running)
+        try:
+            await client.start()
+            await wait_until(lambda: client.state == "connected")
+            assert client.snapshot()["playmate_auto_skill_supported"] is True
+            await client.set_mode("playmate")
+            await client.playmate_action("prepare_ingredients")
+            assert client.playmate_status["selected_skill"] == "prepare_ingredients"
+            assert client.playmate_status["state"] == "idle"
+            assert client.playmate_status["round_id"] is None
+            await client.playmate_action("join")
+            assert client.playmate_status["selected_skill"] == "prepare_ingredients"
+            await client.playmate_action("serve_orders")
+            current = {"state": "running", "task": "serve_orders", "round_id": "r1", "request_id": "automatic-r1"}
+            status = dict(status, round_id="r1", input_ready=True, preparation=current)
+            await wait_until(lambda: client.playmate_status.get("preparation") == current)
+            status = dict(status, round_id=None, input_ready=False, preparation=None)
+            await wait_until(lambda: client.playmate_status.get("round_id") is None)
+            assert client.playmate_status["selected_skill"] == "serve_orders"
+            await client.playmate_action("stop")
+            assert client.playmate_status["selected_skill"] is None
+            assert client.last_error is None
+            assert selected == ["prepare_ingredients", "serve_orders", "off"]
+        finally:
+            await client.stop()
+
+
+@pytest.mark.asyncio
+async def test_legacy_game_never_receives_playmate_requests(monkeypatch):
+    requests = []
+
+    async def handler(ws):
+        await welcome(ws, modes=True)
+        async for raw in ws:
+            request = json.loads(raw)
+            requests.append(request["type"])
+            if request["type"] == "set_mode":
+                await confirm_mode(ws, request)
+            else:
+                await pong(ws, request)
+
+    async with server(monkeypatch, handler):
+        client = NekoSousClient(probe=running)
+        try:
+            await client.start()
+            await wait_until(lambda: client.state == "connected")
+            await client.set_mode("playmate")
+            await client.playmate_action("join")
+            assert client.last_error["code"] == "playmate_unavailable"
+            assert not any(kind.startswith("playmate_") for kind in requests)
+        finally:
+            await client.stop()
+
+
+@pytest.mark.asyncio
+async def test_focus_wait_is_cancelled_on_disconnect_without_automatic_task_replay(monkeypatch):
+    connections = []
+    requested_tasks = []
+
+    async def handler(ws):
+        connections.append(ws)
+        await welcome(ws, playmate=True)
+        async for raw in ws:
+            request = json.loads(raw)
+            if request["type"] == "set_mode":
+                await confirm_mode(ws, request)
+            elif request["type"] == "playmate_status":
+                await reply_playmate(ws, request, "playmate_status", playmate_status(state="joined", round_id="r1"))
+            elif request["type"] == "playmate_prepare":
+                requested_tasks.append(request)
+            else:
+                await pong(ws, request)
+
+    async with server(monkeypatch, handler):
+        client = NekoSousClient(probe=running)
+        try:
+            await client.start()
+            await wait_until(lambda: client.state == "connected")
+            await client.set_mode("playmate")
+            action = asyncio.create_task(client.playmate_action("auto_cook"))
+            await wait_until(lambda: client.playmate_pending == "auto_cook" and client.playmate_status is not None)
+            await connections[0].close()
+            await asyncio.wait_for(action, 3)
+            await wait_until(lambda: len(connections) == 2 and client.state == "connected")
+            assert client.mode == "companion" and client.playmate_status is None and client.playmate_pending is None
+            assert requested_tasks == []
+        finally:
+            await client.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("supports_profile", [True, False])
+async def test_join_sends_saved_profile_only_when_supported(monkeypatch, supports_profile):
+    profile = {"name": "副厨测试", "avatar": "", "profile_url": "https://example.com/neko"}
+    status = playmate_status()
+    joins = []
+
+    async def handler(ws):
+        nonlocal status
+        await welcome(ws, playmate=True, profile=supports_profile)
+        async for raw in ws:
+            request = json.loads(raw)
+            if request["type"] == "set_mode":
+                await confirm_mode(ws, request)
+            elif request["type"] == "playmate_status":
+                await reply_playmate(ws, request, "playmate_status", status)
+            elif request["type"] == "playmate_join":
+                joins.append(request["payload"])
+                status = playmate_status(state="joined")
+                if supports_profile:
+                    status["profile"] = profile
+                await reply_playmate(ws, request, "playmate_join_requested")
+            else:
+                await pong(ws, request)
+
+    async with server(monkeypatch, handler):
+        client = NekoSousClient(probe=running)
+        client.playmate_profile = profile
+        try:
+            await client.start()
+            await wait_until(lambda: client.state == "connected")
+            await client.set_mode("playmate")
+            await client.playmate_action("join")
+            assert joins == ([{"profile": profile}] if supports_profile else [{}])
+            assert client.playmate_status["state"] == "joined"
+            assert client.playmate_profile_supported is supports_profile
+            assert client.playmate_profile == profile
         finally:
             await client.stop()

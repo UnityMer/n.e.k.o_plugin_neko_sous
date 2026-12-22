@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from typing import cast
 
-from .kitchen import KITCHEN_EVENTS
+from .event_categories import KITCHEN_EVENTS, URGENT_EVENTS
 
 
 class Announcer:
@@ -35,7 +35,7 @@ class Announcer:
             return t("broadcast.chatCue", facts=t("broadcast.separator").join(details))
         if name in {"first_delivery", "delivery_streak", "order_problem", "combo_broken"}:
             details = []
-            if event.get("other_score") is not None:
+            if event.get("other_score") is not None and event.get("team") is not None:
                 details.append(t("broadcast.orderTeam", team=t(f"team.{event['team']}")))
             if name == "combo_broken":
                 details.append(t("broadcast.comboBroken"))
@@ -75,7 +75,10 @@ class Announcer:
                 details.append(t("broadcast.recipes", count=event["recipe_count"]))
             facts = t("broadcast.started", details=t("broadcast.separator").join(details))
         elif name == "time_warning":
-            facts = t("broadcast.warning", seconds=event["threshold_seconds"])
+            if event.get("expired_count"):
+                facts = t("broadcast.warningWithTimeouts", seconds=event["threshold_seconds"], count=event["expired_count"])
+            else:
+                facts = t("broadcast.warning", seconds=event["threshold_seconds"])
         elif name == "round_finished":
             details = []
             if event.get("score") is not None:
@@ -99,6 +102,7 @@ class Announcer:
         receipt = self.push(
             source="neko_sous", visibility=[], ai_behavior="respond",
             parts=[{"type": "text", "text": text}],
+            priority=5 if event["event"] in URGENT_EVENTS else 0,
             coalesce_key=(f"neko_sous_order_{event['event_id']}"
                           if event.get("expired_count", 0) or event["event"] in {"first_delivery", "delivery_streak", *KITCHEN_EVENTS}
                           else "neko_sous_game"),
